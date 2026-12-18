@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rückwärts recorder</title>
+<meta name="claude:search" content="A voice recorder that plays your recording backwards, with a random German word to say. Press record, speak the word, then play it in reverse or forwards and watch the waveform. Bold blue and yellow, like a party game card. Also known as a reverse speech game or backwards audio challenge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1330);--ink:light-dark(#0d1330,#eef1ff);--blue:#1f45ff;--blue2:light-dark(#e8ecff,#17204d);--yel:#ffd400;--red:#ff3b30;--mut:light-dark(#4a5170,#a9b1d6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--blue);color:#fff;padding:28px 16px 96px}
+.wrap{max-width:860px;margin:0 auto}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 6px;font-weight:800}
+header p{margin:0;max-width:60ch;color:#dfe5ff}
+main{padding:0 16px 48px}
+.card{background:var(--yel);color:#0d1330;border-radius:22px;padding:24px;margin-top:-72px;box-shadow:0 10px 0 #0d1330}
+.lab{font-size:14px;font-weight:500;margin:0 0 4px}
+#word{font-size:clamp(40px,10vw,76px);line-height:1.05;font-weight:800;margin:0;overflow-wrap:anywhere;hyphens:auto}
+#rev{margin:6px 0 18px;font-size:17px}
+#rev b{font-weight:700;letter-spacing:.02em}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.file{font:inherit;font-weight:700;font-size:16px;min-height:48px;padding:10px 20px;border-radius:999px;border:3px solid #0d1330;background:#fff;color:#0d1330;cursor:pointer;display:inline-flex;align-items:center;gap:10px}
+button:focus-visible,.file:focus-within{outline:3px solid var(--blue);outline-offset:3px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.card button.dark{background:#0d1330;color:var(--yel)}
+section.deck{margin-top:32px;background:var(--blue2);border-radius:22px;padding:24px}
+#rec{width:120px;height:120px;border-radius:50%;justify-content:center;background:var(--red);color:#fff;border-color:var(--ink);font-size:17px;flex:none}
+#rec.on{animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 14px rgb(255 59 48/.25)}}
+@media(prefers-reduced-motion:reduce){#rec.on{animation:none}}
+.dot{width:14px;height:14px;border-radius:50%;background:#fff;display:inline-block}
+#rec.on .dot{border-radius:3px}
+.meta{flex:1 1 220px}
+#time{font-size:40px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+#status{color:var(--mut);margin:6px 0 0}
+canvas{display:block;width:100%;height:140px;margin:22px 0 16px;border-radius:14px;background:var(--bg)}
+.play button{flex:1 1 200px;justify-content:center;background:var(--bg);color:var(--ink);border-color:var(--ink)}
+.play button.main{background:var(--blue);color:#fff;border-color:var(--blue)}
+.speed{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap;color:var(--mut)}
+.speed input{width:200px;accent-color:var(--blue)}
+.file{background:transparent;color:var(--ink);border-color:var(--mut);font-weight:500;font-size:15px;min-height:44px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+ol{padding-left:1.2em;margin:8px 0 0}
+.how{margin-top:32px}
+.how h2{font-size:22px;margin:0}
+.how li{margin:6px 0}
+#hist{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+#hist button{min-height:44px;font-size:15px;padding:6px 14px;border-width:2px;background:rgb(255 255 255/.6)}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Rückwärts recorder</h1>
+  <p>Say the German word, then hear it backwards. Try to copy the backwards sound, record that, and reverse it again.</p>
+</div></header>
+
+<main><div class="wrap">
+  <div class="card">
+    <p class="lab">Your word</p>
+    <p id="word" lang="de">Lagerregal</p>
+    <p id="rev">Spelled backwards: <b id="revw" lang="de">Lagerregal</b></p>
+    <div class="row">
+      <button id="next" class="dark">New word</button>
+      <button id="back" disabled>Previous</button>
+    </div>
+    <div id="hist" aria-label="Recent words"></div>
+  </div>
+
+  <section class="deck" aria-label="Recorder">
+    <div class="row">
+      <button id="rec" aria-pressed="false"><span class="dot"></span><span id="recl">Record</span></button>
+      <div class="meta">
+        <div id="time">0:00.0</div>
+        <p id="status">Press record and say the word.</p>
+      </div>
+    </div>
+    <canvas id="wave" aria-label="Waveform of the recording"></canvas>
+    <div class="row play">
+      <button id="playRev" class="main" disabled>Play backwards</button>
+      <button id="playFwd" disabled>Play forwards</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+    <div class="speed">
+      <label for="rate">Speed</label>
+      <input id="rate" type="range" min="0.5" max="1.5" step="0.05" value="1">
+      <span id="ratev">1.00×</span>
+      <label class="file" id="fileWrap">Or open an audio file
+        <input id="file" type="file" accept="audio/*" capture="user">
+      </label>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>The backwards game</h2>
+    <ol>
+      <li>Record yourself saying the word, then play it backwards.</li>
+      <li>Imitate the backwards sound as well as you can and record that.</li>
+      <li>Play your imitation backwards. If it sounds like the original word, you win.</li>
+    </ol>
+  </section>
+</div></main>
+
+<script>
+{
+const WORDS = `Lagerregal Rentner Reliefpfeiler Otto Anna Kajak Radar Ebbe Neffe Uhu
+Apfel Banane Kartoffel Gurke Tomate Zwiebel Knoblauch Brezel Brötchen Bratwurst Sauerkraut Käsekuchen Apfelstrudel Schokolade Marmelade Gummibärchen Spätzle Erdbeere Himbeere Zitrone
+Kühlschrank Staubsauger Zahnbürste Regenschirm Taschenlampe Waschmaschine Bügeleisen Kopfkissen Bettdecke Badewanne Spiegel Schlüssel Schublade Teekanne Kaffeemaschine Glühbirne Fernbedienung Wecker Sofa Teppich
+Schmetterling Eichhörnchen Igel Maulwurf Fledermaus Nilpferd Krokodil Pinguin Schildkröte Regenwurm Marienkäfer Hummel Waschbär Eule Frosch Zebra Giraffe Elefant Känguru Dackel
+Fahrrad Straßenbahn Bahnhof Flughafen Feuerwehr Krankenwagen Hubschrauber Segelboot Rakete Autobahn Ampel Briefkasten Kirchturm Bäckerei Spielplatz Schwimmbad Bücherei Rathaus Leuchtturm Achterbahn
+Donnerwetter Regenbogen Schneemann Sonnenschein Gewitter Nebel Wolkenkratzer Vulkan Wasserfall Sternschnuppe Mondfinsternis Frühling Sommer Herbst Winter
+Fingerspitzengefühl Kindergarten Gemütlichkeit Zeitgeist Wanderlust Schadenfreude Ohrwurm Kummerspeck Feierabend Torschlusspanik Fernweh Weltschmerz Verschlimmbessern Backpfeifengesicht Purzelbaum
+Quatsch Klimbim Schnickschnack Tohuwabohu Kuddelmuddel Larifari Firlefanz Hokuspokus Schlafmütze Dickkopf Angsthase Glückspilz Pechvogel Naseweis Zappelphilipp
+Geburtstag Geschenk Luftballon Kerze Torte Konfetti Weihnachtsbaum Adventskalender Osterhase Feuerwerk Zauberer Gespenst Ritter Prinzessin Drache
+Trompete Geige Schlagzeug Klavier Blockflöte Mundharmonika Dudelsack Gitarre Xylophon Tuba
+Eisenbahn Zahnarzt Briefträger Schornsteinfeger Bürgermeister Fußball Handschuh Hosenträger Pantoffel Strickjacke`.split(/\s+/).filter(Boolean);
+
+const $ = id => document.getElementById(id);
+const st = { hist: [], idx: -1 };
+let ctx, buf, revBuf, src, media, chunks = [], stream, analyser, t0 = 0, raf = 0, playInfo = null;
+
+function showWord(w) {
+  $('word').textContent = w;
+  const r = [...w.toLowerCase()].reverse().join('');
+  $('revw').textContent = r.charAt(0).toUpperCase() + r.slice(1);
+  $('back').disabled = st.idx <= 0;
+  $('hist').innerHTML = '';
+  st.hist.slice(-8).forEach((h, i, a) => {
+    const b = document.createElement('button');
+    b.textContent = h; b.lang = 'de';
+    b.onclick = () => { st.idx = st.hist.length - a.length + i; showWord(h); save(); };
+    $('hist').append(b);
+  });
+}
+function nextWord() {
+  if (st.idx < st.hist.length - 1) { st.idx++; showWord(st.hist[st.idx]); save(); return; }
+  let w; do { w = WORDS[Math.floor(Math.random() * WORDS.length)]; } while (w === st.hist[st.idx] && WORDS.length > 1);
+  st.hist.push(w); if (st.hist.length > 50) st.hist.shift();
+  st.idx = st.hist.length - 1; showWord(w); save();
+}
+function save() { try { localStorage.setItem('rr-words', JSON.stringify(st)); } catch {} }
+$('next').onclick = nextWord;
+$('back').onclick = () => { if (st.idx > 0) { st.idx--; showWord(st.hist[st.idx]); save(); } };
+
+function getCtx() {
+  ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const status = t => $('status').textContent = t;
+
+// ---- waveform ----
+const cv = $('wave');
+function draw(head = -1, reversed = false) {
+  const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1;
+  if (cv.width !== w * d) { cv.width = w * d; cv.height = h * d; }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const ink = getComputedStyle(document.body).color;
+  if (!buf) {
+    g.fillStyle = ink; g.globalAlpha = .35; g.fillRect(0, h / 2 - 1, w, 2); g.globalAlpha = 1;
+    return;
+  }
+  const data = (reversed ? revBuf : buf).getChannelData(0), step = data.length / w;
+  let peak = 0.01;
+  for (let i = 0; i < data.length; i += 64) peak = Math.max(peak, Math.abs(data[i]));
+  for (let x = 0; x < w; x += 3) {
+    let m = 0; const s = Math.floor(x * step), e = Math.floor((x + 3) * step);
+    for (let i = s; i < e; i += 8) m = Math.max(m, Math.abs(data[i] || 0));
+    const bh = Math.max(2, (m / peak) * (h - 16));
+    g.fillStyle = head >= 0 && x / w <= head ? '#1f45ff' : ink;
+    g.globalAlpha = head >= 0 && x / w > head ? .35 : .85;
+    g.fillRect(x, (h - bh) / 2, 2, bh);
+  }
+  g.globalAlpha = 1;
+  if (head >= 0) { g.fillStyle = '#ff3b30'; g.fillRect(head * w - 1, 0, 3, h); }
+}
+const ro = new ResizeObserver(() => draw()); ro.observe(cv);
+
+function drawLive() {
+  const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1;
+  if (cv.width !== w * d) { cv.width = w * d; cv.height = h * d; }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const a = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(a);
+  g.strokeStyle = '#ff3b30'; g.lineWidth = 3; g.beginPath();
+  a.forEach((v, i) => { const x = i / a.length * w, y = v / 255 * h; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  $('time').textContent = fmt((performance.now() - t0) / 1000);
+  raf = requestAnimationFrame(drawLive);
+}
+
+// ---- recording ----
+async function startRec() {
+  stopPlay();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
+  } catch (e) {
+    status('No microphone access here. Allow the microphone in your browser, or use "Or open an audio file" below.');
+    $('fileWrap').style.borderColor = 'var(--red)';
+    return;
+  }
+  const c = getCtx();
+  analyser = c.createAnalyser(); analyser.fftSize = 1024;
+  c.createMediaStreamSource(stream).connect(analyser);
+  chunks = [];
+  media = new MediaRecorder(stream);
+  media.ondataavailable = e => e.data.size && chunks.push(e.data);
+  media.onstop = () => { stream.getTracks().forEach(t => t.stop()); load(new Blob(chunks, { type: media.mimeType })); };
+  media.start();
+  t0 = performance.now();
+  $('rec').classList.add('on'); $('rec').setAttribute('aria-pressed', 'true'); $('recl').textContent = 'Stop';
+  status('Recording… say the word, then press stop.');
+  drawLive();
+}
+function stopRec() {
+  cancelAnimationFrame(raf);
+  $('rec').classList.remove('on'); $('rec').setAttribute('aria-pressed', 'false'); $('recl').textContent = 'Record';
+  if (media?.state === 'recording') media.stop();
+}
+$('rec').onclick = () => media?.state === 'recording' ? stopRec() : startRec();
+
+async function load(blob) {
+  status('Processing…');
+  try {
+    const ab = await blob.arrayBuffer();
+    buf = await new Promise((ok, no) => getCtx().decodeAudioData(ab, ok, no));
+  } catch (e) { status('Could not read that audio. Try recording again.'); return; }
+  revBuf = getCtx().createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for (let c = 0; c < buf.numberOfChannels; c++) revBuf.getChannelData(c).set(buf.getChannelData(c).slice().reverse());
+  $('time').textContent = fmt(buf.duration);
+  ['playRev', 'playFwd'].forEach(id => $(id).disabled = false);
+  status('Ready. Press "Play backwards".');
+  draw();
+}
+$('file').onchange = e => { const f = e.target.files[0]; if (f) { stopPlay(); load(f); } e.target.value = ''; };
+
+// ---- playback ----
+function play(reversed) {
+  if (!buf) return;
+  stopPlay();
+  const c = getCtx(), rate = +$('rate').value;
+  src = c.createBufferSource();
+  src.buffer = reversed ? revBuf : buf;
+  src.playbackRate.value = rate;
+  src.connect(c.destination);
+  const dur = buf.duration / rate;
+  playInfo = { start: c.currentTime, dur, reversed };
+  src.onended = () => { if (playInfo) { playInfo = null; cancelAnimationFrame(raf); draw(-1, reversed); $('stop').disabled = true; status(reversed ? 'Sounds strange? Try imitating it.' : 'Played forwards.'); } };
+  src.start();
+  $('stop').disabled = false;
+  status(reversed ? 'Playing backwards…' : 'Playing forwards…');
+  const tick = () => {
+    if (!playInfo) return;
+    const p = Math.min(1, (c.currentTime - playInfo.start) / playInfo.dur);
+    draw(p, reversed); $('time').textContent = fmt(p * buf.duration);
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function stopPlay() {
+  cancelAnimationFrame(raf);
+  if (src) { const p = playInfo; playInfo = null; try { src.stop(); } catch {} src = null; draw(-1, p?.reversed); }
+  $('stop').disabled = true;
+  if (buf) $('time').textContent = fmt(buf.duration);
+}
+$('playRev').onclick = () => play(true);
+$('playFwd').onclick = () => play(false);
+$('stop').onclick = () => { stopPlay(); status('Stopped.'); };
+$('rate').oninput = e => { $('ratev').textContent = (+e.target.value).toFixed(2) + '×'; if (src) src.playbackRate.value = +e.target.value; };
+
+if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) status('This browser can’t record here. Use "Or open an audio file" below.');
+
+// ---- restore ----
+try { const s = JSON.parse(localStorage.getItem('rr-words')); if (s?.hist?.length) { st.hist = s.hist; st.idx = Math.min(s.idx, s.hist.length - 1); } } catch {}
+if (st.idx >= 0) showWord(st.hist[st.idx]); else nextWord();
+}
+</script>
+</body>
+</html>
